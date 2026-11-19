@@ -25,7 +25,7 @@ import { startWatcher } from './watcher.js';
 import { Simulator } from './simulator.js';
 import { getSystemState } from './state.js';
 import {
-  BRAIN_PORT, HOST, MIME, SESSIONS_DIR, SIMULATE, VAULT,
+  BRAIN_PORT, EXTRA_HOSTS, HOST, MIME, SESSIONS_DIR, SIMULATE, VAULT,
 } from './config.js';
 
 const WEB_DIST = path.resolve(import.meta.dirname, '../../web/dist');
@@ -127,7 +127,7 @@ function serveStatic(req, res, pathname) {
   }
 }
 
-const server = http.createServer(async (req, res) => {
+const requestHandler = async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   const { pathname } = url;
 
@@ -226,7 +226,18 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     json(res, 500, { error: err?.message || String(err) });
   }
-});
+};
+
+// Primary listener: localhost (reporter plugin, local web UI).
+const server = http.createServer(requestHandler);
+
+// Extra listeners (v0.5): the Tailscale address, so BEAM on the phone can
+// reach the same API + WebSocket. Same handler, separate bind — the laptop
+// never exposes the brain on the LAN or public internet.
+const extraServers = EXTRA_HOSTS.map((host) => ({
+  host,
+  server: http.createServer(requestHandler),
+}));
 
 /* ----------------------------- WS RPC layer ----------------------------- */
 
@@ -289,6 +300,7 @@ function handleClientMessage(ws, msg) {
 }
 
 hub.attach(server);
+for (const extra of extraServers) hub.attach(extra.server);
 
 /* ----------------------------- hello-on-connect ----------------------------- */
 
@@ -319,6 +331,23 @@ server.listen(BRAIN_PORT, HOST, () => {
   log(`vault:        ${VAULT || '(none — set BRAIN_VAULT or data/local.json for history features)'}`);
   log(`sessions dir: ${SESSIONS_DIR ? SESSIONS_DIR + (fs.existsSync(SESSIONS_DIR) ? '' : '  (NOT FOUND)') : '(disabled)'}`);
   log(`listening on  http://${HOST}:${BRAIN_PORT}   ws://${HOST}:${BRAIN_PORT}/ws`);
+  for (const extra of extraServers) {
+    extra.server.on('error', (err) => {
+      // At boot the Tailscale address may not exist yet (logon task races
+      // tailscaled) — retry instead of staying localhost-only forever.
+      log(`extra listener ${extra.host}:${BRAIN_PORT} failed: ${err.message} — retrying in 60s`);
+      const retry = setInterval(() => {
+        extra.server.listen(BRAIN_PORT, extra.host, () => {
+          clearInterval(retry);
+          log(`also on       http://${extra.host}:${BRAIN_PORT}   ws://${extra.host}:${BRAIN_PORT}/ws`);
+        });
+      }, 60_000);
+      retry.unref?.();
+    });
+    extra.server.listen(BRAIN_PORT, extra.host, () => {
+      log(`also on       http://${extra.host}:${BRAIN_PORT}   ws://${extra.host}:${BRAIN_PORT}/ws`);
+    });
+  }
   log(`mode:         ${SIMULATE ? 'SIMULATE' : 'live'}${fs.existsSync(WEB_DIST) ? ' + serving web/dist' : ''}`);
 });
 

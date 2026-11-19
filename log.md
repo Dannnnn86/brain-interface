@@ -102,3 +102,86 @@ Project scaffolded at `D:\projects\44-brain-interface`. Design spec approved; im
 - dev/sim now detect an occupied :3030 and reuse the running server instead of
   failing (dev UI proxies to it).
 - Verified live: task started the server (pid 11064), health ok, web 200.
+
+## 2026-11-18 — opencode 2.3.0 V2 plugin port (fix: "no sessions detected")
+The 2.3.0 update switched opencode to the V2 plugin API (breaking change): `plugin` →
+`plugins` (directories only), default-export `{ id, setup(ctx) }`, events via
+`ctx.event.subscribe()`, payloads under `event.data`. The V1 reporter stopped loading,
+so the live deck showed zero sessions.
+
+- **Reporter ported** (`plugin/brain-interface/index.js`): V2 event map
+  (`session.created/renamed`, `session.status`, `session.idle`,
+  `session.execution.failed`, `session.tool.input.started/ended`,
+  `session.tool.success/failed`, `session.text.ended`, `session.usage.updated`)
+  → existing wire protocol; process-singleton via globalThis (one subscription
+  across locations, one `runtime.start` per server run); payload estimator,
+  backoff, fail-silence unchanged.
+- **session-logger ported** (`plugin/session-logger.index.js`): V2 has NO
+  `session.messages` client method — fetch chain probes `message.list` (full
+  durable transcript) then `session.context` (post-compaction window); flat V2
+  messages adapted to the V1 `{ info, parts }` wrapper so rendering/dedup/bytes
+  are untouched; `session.execution.failed/interrupted` replace the removed
+  `session.error` trigger; step/execution debounce kept; **process-singleton
+  added** — dual instances (one per location) were racing appends into the same
+  transcript (duplicate messages). Diag file log at
+  `~/.config/opencode/plugins/session-logger/log.txt`.
+- **Config**: `plugins` array; dead `mcp-bridge.js` file entry removed (ported
+  separately as a directory plugin).
+- **Map fix**: `server/src/state.js` reads `cfg.plugins` (fallback `plugin`) and
+  `cfg.mcp.servers` (fallback flat) so the Architecture Map keeps plugin/MCP nodes.
+- Verified: both plugins `active` in `/api/plugin`; captures land
+  (`appended`, `logged: true` in diag); transcripts render headers, tool blocks,
+  results; live deck receives impulses.
+
+## 2026-11-18 — M6: Agents Section (AGENTS mode + live agent attribution)
+
+Dan's YouTube channel-management system needs first-class agents in the brain.
+The old "agents" was a name list scraped from filenames; now agents are rich
+records with a dedicated 3D section.
+
+- **Catalog** (`server/src/state.js`): `collectAgentDetails()` discovers
+  built-ins → inline `agents` in opencode.jsonc → global
+  `~/.config/opencode/agents/**` (recursive; folder prefix = team, legacy
+  `agent/` still read) → project agents under `agentRoots` from
+  `data/local.json` (`<root>/<project>/.opencode/agents/**`). Parses
+  frontmatter (description, mode, model incl. expanded objects, color, steps;
+  BOM-safe) and skips `hidden`/`disabled`. Team comes from the folder prefix
+  (`agents/youtube/trend-scout.md` → team youtube). Fixture-tested 15/15.
+- **Protocol** (`shared/protocol.js` + `.d.ts`): `AgentInfo` +
+  `SystemState.agentDetails` (additive; `agents: string[]` kept), `agent` on
+  `SystemEvent`/`SessionSummary`, `normalizeAgentInfo/List`,
+  `agentDisplayName`.
+- **Live attribution** (`plugin/brain-interface/index.js`, synced to repo):
+  captures `data.agent` from `session.created` + `session.agent.selected` and
+  stamps it on every event for that session; ingest stores it on the live
+  summary. Verified end-to-end via a POSTed event (session summary carries
+  `youtube/trend-scout`). Plugin edit goes live on the next opencode restart.
+- **AGENTS mode** (`web`): 4th pill (BRAINÂ·MAPÂ·AGENTSÂ·REPLAY), `G` key,
+  `?mode=agents`, and the frontal lobe now opens it on click. New
+  `agentConstellation.ts` (team hubs + agent orbs in front of the frontal
+  lobe, frontmatter colors or deterministic palette, live pulses, CPU picking,
+  fly-to) and `agentsPanel.ts` (roster grouped by team: dot, name, mode chip,
+  model, live badge, description; click selects). MAP's agent ring and HUD
+  session cards now show real agent data/colors and agent tags.
+- **QA**: build clean; smoke 17/17; qa-interact 24/24 (agents block added:
+  frontal→AGENTS, roster swap, row click detail); qa-shot `?mode=agents`
+  screenshots reviewed via vision (team labels GENERAL/BUILTIN visible,
+  colored orbs, no collisions; frame-loop update call was missing → fixed).
+- Notes: `scripts/qa-interact.js` header arrow bytes were mangled — repaired
+  while extending. `data/local.json` now carries `agentRoots: ["D:\\projects"]`.
+
+- 2026-11-18 - v0.5 BEAM BRIDGE: brain exposed to the phone over the tailnet.
+  config.js: HOST stays 127.0.0.1 (reporter plugin) + EXTRA_HOSTS via
+  BRAIN_EXTRA_HOSTS; index.js binds an extra http server per host (same
+  requestHandler, same WS hub) and RETRIES failed extra binds every 60s
+  (boot races tailscaled). start-server.vbs sets BRAIN_EXTRA_HOSTS inside
+  the cmd line (WScript Environment("PROCESS") unreliable under the task).
+  Reporter plugin (deployed to ~/.config/opencode/plugins/brain-interface/):
+  ported to the opencode 2.3.0 V2 plugin API (id+setup, ctx.event.subscribe,
+  durable data envelope, granular event names, session titles fetched via
+  ctx.session.get({sessionID})), consume() resubscribes if the event stream
+  ever ends (silently went deaf once), + Windows firewall allow rule for
+  node.exe:3030 scoped to 100.64.0.0/10 (auto block-rules removed).
+  Verified: gateway -> http://100.65.71.54:3030/api/health 200; live deck
+  refills with real titles after every restart. Master plugin copy back at
+  plugin/brain-interface.js (a parallel sync had moved it).

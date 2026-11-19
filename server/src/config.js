@@ -10,7 +10,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const HOST = '127.0.0.1';
+// Bind addresses. Localhost stays primary (the reporter plugin posts to
+// 127.0.0.1). BRAIN_EXTRA_HOSTS adds more binds (comma-separated) — the
+// launcher sets it to the laptop's Tailscale IP so BEAM on the phone can
+// reach the brain. Never 0.0.0.0 (tailnet-only by policy).
+export const HOST = process.env.BRAIN_HOST || '127.0.0.1';
+export const EXTRA_HOSTS = (process.env.BRAIN_EXTRA_HOSTS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 export const BRAIN_PORT = Number(process.env.BRAIN_PORT || 3030);
 export const SIMULATE = process.argv.includes('--simulate');
 export const SERVE_WEB = process.argv.includes('--serve-web');
@@ -50,16 +58,40 @@ export function findVault(start) {
 }
 
 /** Machine-local overrides live in data/local.json (gitignored). */
-function localVault() {
+function readLocalConfig() {
   try {
     const file = path.resolve(import.meta.dirname, '../../data/local.json');
     // Strip a UTF-8 BOM if present (Windows editors love adding one).
     const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
-    const json = JSON.parse(text);
-    return typeof json.vault === 'string' && json.vault ? json.vault : null;
+    return JSON.parse(text) || {};
   } catch {
-    return null;
+    return {};
   }
+}
+
+function localVault() {
+  const json = readLocalConfig();
+  return typeof json.vault === 'string' && json.vault ? json.vault : null;
+}
+
+/**
+ * Extra roots to scan for project-level agents (<root>/<project>/.opencode/agents/).
+ * Resolution order:
+ *   1. BRAIN_AGENT_ROOTS env var (comma/semicolon-separated — testable)
+ *   2. data/local.json  { "agentRoots": ["…"] }   (gitignored, machine-local)
+ * Empty by default — global agents work with zero configuration.
+ */
+export function agentRoots() {
+  const env = process.env.BRAIN_AGENT_ROOTS;
+  if (env) {
+    return env
+      .split(/[,;]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  const json = readLocalConfig();
+  if (!Array.isArray(json.agentRoots)) return [];
+  return json.agentRoots.filter((r) => typeof r === 'string' && r.trim()).map((r) => r.trim());
 }
 
 /**
