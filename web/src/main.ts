@@ -114,6 +114,28 @@ async function boot(): Promise<void> {
     pos: new THREE.Vector3(0, 420, 700),
     target: new THREE.Vector3(0, 20, 250),
   };
+  // Portrait phones: the desktop vectors crop a ~0.46-aspect frame, so use
+  // steeper, farther compositions (rings read as circles, not clipped arcs).
+  const NARROW_VIEWS: Partial<Record<Mode, { pos: THREE.Vector3; target: THREE.Vector3 }>> = {
+    brain: { pos: new THREE.Vector3(60, 150, 660), target: new THREE.Vector3(0, -10, 0) },
+    map: { pos: new THREE.Vector3(0, 660, 430), target: new THREE.Vector3(0, 0, 0) },
+    agents: { pos: new THREE.Vector3(0, 600, 540), target: new THREE.Vector3(0, 20, 240) },
+  };
+
+  /**
+   * Camera view for a mode, fitted to the current aspect. Desktop (aspect
+   * ≥ ~0.9) gets the exact tuned vectors; portrait stretches the camera
+   * offset by 0.9/aspect (≤2×) so the mode's content spans the width.
+   */
+  function modeView(m: Mode): { pos: THREE.Vector3; target: THREE.Vector3 } {
+    const base =
+      (engine.size.w < 760 && NARROW_VIEWS[m]) ||
+      (m === 'map' ? MAP_VIEW : m === 'agents' ? AGENTS_VIEW : BRAIN_VIEW);
+    const aspect = engine.size.w / Math.max(1, engine.size.h);
+    const f = THREE.MathUtils.clamp(0.9 / aspect, 1, 2);
+    const dir = base.pos.clone().sub(base.target).multiplyScalar(f);
+    return { pos: base.target.clone().add(dir), target: base.target.clone() };
+  }
 
   function applyFades(): void {
     brain.setFade(fades.brain);
@@ -243,7 +265,8 @@ async function boot(): Promise<void> {
         })
         .catch(() => {});
       fadeTo({ brain: 0, regions: 0, impulses: 0, map: 1, agents: 0 });
-      engine.flyTo(MAP_VIEW.pos, MAP_VIEW.target);
+      const v = modeView('map');
+      engine.flyTo(v.pos, v.target);
     } else if (next === 'agents') {
       if (wasReplay) exitReplay();
       map.setSelected(null);
@@ -262,7 +285,8 @@ async function boot(): Promise<void> {
       // The brain stays faint behind the constellation — the agents live in
       // the frontal lobe, not in a void.
       fadeTo({ brain: 0.22, regions: 0.18, impulses: 0.3, map: 0, agents: 1 });
-      engine.flyTo(AGENTS_VIEW.pos, AGENTS_VIEW.target);
+      const v = modeView('agents');
+      engine.flyTo(v.pos, v.target);
     } else if (next === 'replay') {
       map.setSelected(null);
       map.setHover(null);
@@ -270,7 +294,8 @@ async function boot(): Promise<void> {
       agents3d.setHover(null);
       agentsPanel.setSelected(null);
       fadeTo({ brain: 1, regions: 1, impulses: 1, map: 0, agents: 0 });
-      engine.flyTo(BRAIN_VIEW.pos, BRAIN_VIEW.target);
+      const v = modeView('brain');
+      engine.flyTo(v.pos, v.target);
       impulses.setAmbient(false);
       if (replayActive && replay.timeline) {
         timelineBar.setTimeline(replay.timeline);
@@ -287,7 +312,8 @@ async function boot(): Promise<void> {
       agents3d.setHover(null);
       agentsPanel.setSelected(null);
       fadeTo({ brain: 1, regions: 1, impulses: 1, map: 0, agents: 0 });
-      engine.flyTo(BRAIN_VIEW.pos, BRAIN_VIEW.target);
+      const v = modeView('brain');
+      engine.flyTo(v.pos, v.target);
     }
   }
 
@@ -296,6 +322,31 @@ async function boot(): Promise<void> {
   hud.onModeChange = (m) => void setMode(m as Mode);
   hud.onSessionSelect = (id) => focusSession(id);
   hud.setMode(mode); // mark the default mode button active at boot
+
+  /* --------------------- phone layout + camera fit --------------------- */
+
+  // Snap the boot camera to the aspect-fitted view (no animation — the boot
+  // overlay is still up), then track the narrow/wide breakpoint: on a flip
+  // (rotate, resize across 760px) re-seat the mobile classes and re-frame
+  // the current mode. Ordinary resizes never yank the camera.
+  let narrowLayout = window.innerWidth < 760;
+  hud.setMobile(narrowLayout);
+  {
+    const v = modeView(mode);
+    engine.camera.position.copy(v.pos);
+    engine.controls.target.copy(v.target);
+    engine.controls.update();
+  }
+  window.addEventListener('resize', () => {
+    const narrow = window.innerWidth < 760;
+    if (narrow === narrowLayout) return;
+    narrowLayout = narrow;
+    hud.setMobile(narrow);
+    if (mode !== 'replay') {
+      const v = modeView(mode);
+      engine.flyTo(v.pos, v.target, 700);
+    }
+  });
 
   agentsPanel.onPick = (agentId) => {
     if (mode !== 'agents') return;
@@ -504,6 +555,10 @@ async function boot(): Promise<void> {
   const pointer = new THREE.Vector2();
   let downAt: { x: number; y: number } | null = null;
   let lastHoverPick = 0;
+  // Touch has no hover — skip the 60ms pick loop entirely on phones.
+  const finePointer =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
   canvas.addEventListener('pointerdown', (e) => {
     downAt = { x: e.clientX, y: e.clientY };
@@ -557,7 +612,7 @@ async function boot(): Promise<void> {
   });
 
   canvas.addEventListener('pointermove', (e) => {
-    if (mode !== 'map' && mode !== 'agents') {
+    if (!finePointer || (mode !== 'map' && mode !== 'agents')) {
       canvas.style.cursor = '';
       return;
     }

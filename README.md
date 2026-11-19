@@ -130,6 +130,18 @@ service or launchd — same single command.)
 
 Deep links: `?mode=map`, `?mode=agents`, `?mode=replay&session=<id>`, `?analytics=1`.
 
+### On a phone
+
+Open the same URL from your phone (e.g. the tailnet address the server prints
+at boot) — under 760px width the UI reflows for touch:
+
+- mode pill becomes a full-width segmented bar
+- the session deck / agents roster collapse into a **bottom dock** (tap the
+  chevron to expand); the event feed and legend hide
+- detail panels become full-width bottom sheets
+- cameras re-frame for portrait so the brain, map rings and agent
+  constellations fit the narrow screen instead of clipping
+
 ### Agents data
 
 The AGENTS section reads your **opencode agent definitions** directly — no extra

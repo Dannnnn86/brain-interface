@@ -5,6 +5,7 @@
  * agent in the 3D constellation.
  */
 import { animate } from 'animejs';
+import { addDockToggle } from './hud.js';
 import type { AgentInfo } from '@shared/protocol.js';
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -47,6 +48,7 @@ export class AgentsPanel {
     const head = el('div', 'panel-head', this.root);
     el('div', 'panel-title', head).textContent = 'agent teams';
     this.subEl = el('div', 'agents-sub', head);
+    addDockToggle(this.root, head); // mobile dock chevron (hidden on desktop)
 
     this.body = el('div', 'agents-body', this.root);
   }

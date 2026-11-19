@@ -4,7 +4,7 @@
  * Drives already-cached Chrome over the DevTools Protocol using Node's
  * built-in WebSocket client. No playwright/puppeteer install required.
  *
- *   node scripts/qa-shot.js [url] [out.png]
+ *   node scripts/qa-shot.js [url] [out.png] [--size=WxH] [--dpr=N]
  *
  * What it does:
  *   1. Launches headless Chrome pointed at the app.
@@ -13,14 +13,25 @@
  *   4. Evaluates app state (__brain hook): backend, fps, sessions, feed.
  *   5. Captures a PNG screenshot.
  *   6. Prints a JSON summary and exits non-zero on boot failure.
+ *
+ * --size=WxH (+ optional --dpr, default 1) emulates a device via CDP, e.g.
+ *   --size=390x844 --dpr=3  → phone portrait. Screenshot uses capture-
+ *   beyond-viewport so the emulated viewport is what lands in the PNG.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const URL_ARG = process.argv[2] || 'http://localhost:4200';
-const OUT_PNG = process.argv[3] || path.join(os.tmpdir(), 'brain-qa.png');
+const argv = process.argv.slice(2);
+const sizeArg = argv.find((a) => a.startsWith('--size='));
+const dprArg = argv.find((a) => a.startsWith('--dpr='));
+const positional = argv.filter((a) => !a.startsWith('--'));
+
+const URL_ARG = positional[0] || 'http://localhost:4200';
+const OUT_PNG = positional[1] || path.join(os.tmpdir(), 'brain-qa.png');
+const EMU_SIZE = sizeArg ? sizeArg.slice('--size='.length).split('x').map(Number) : null;
+const EMU_DPR = dprArg ? Number(dprArg.slice('--dpr='.length)) : 1;
 const DEBUG_PORT = 9223;
 const BOOT_TIMEOUT_MS = 20_000;
 
@@ -115,6 +126,19 @@ try {
 
   await cdp.send('Runtime.enable');
   await cdp.send('Page.enable');
+  if (EMU_SIZE && EMU_SIZE.length === 2 && EMU_SIZE.every((n) => n > 0)) {
+    // Emulate BEFORE navigation so the app boots into the device viewport.
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: EMU_SIZE[0],
+      height: EMU_SIZE[1],
+      deviceScaleFactor: EMU_DPR,
+      mobile: EMU_SIZE[0] < 760,
+    });
+    await cdp.send('Emulation.setTouchEmulationEnabled', {
+      enabled: EMU_SIZE[0] < 760,
+      maxTouchPoints: 5,
+    });
+  }
   await cdp.send('Page.navigate', { url: URL_ARG });
 
   // Wait for boot overlay to be dismissed.
@@ -145,6 +169,9 @@ try {
       return {
         bootDone: document.getElementById('boot')?.classList.contains('done') ?? false,
         bootText: document.querySelector('.boot-text')?.textContent ?? null,
+        viewport: { w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio },
+        hudMobile: document.getElementById('hud')?.classList.contains('mobile') ?? false,
+        noHScroll: document.documentElement.scrollWidth <= window.innerWidth + 1,
         panels: !!document.querySelector('#panel-sessions'),
         backend: b?.engine?.backend ?? null,
         fps: b?.engine ? Math.round(b.engine.fps) : null,

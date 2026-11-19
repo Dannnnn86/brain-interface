@@ -70,7 +70,9 @@ export async function createEngine(canvas: HTMLCanvasElement): Promise<Engine> {
   controls.autoRotate = true;
   controls.autoRotateSpeed = 0.4;
   controls.minDistance = 120;
-  controls.maxDistance = 1100;
+  // 1600 (was 1100): portrait phones fit views pull back ~2× (modeView's
+  // aspect factor) — the orbit clamp must allow that distance.
+  controls.maxDistance = 1600;
   controls.enablePan = false;
   controls.update();
 

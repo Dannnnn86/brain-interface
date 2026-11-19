@@ -40,6 +40,26 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/**
+ * Mobile dock chevron. Invisible on desktop (CSS); on phones the panel
+ * collapses to its header and this expands/collapses it (.dock-open).
+ * Shared by the sessions deck and the agents roster.
+ */
+export function addDockToggle(panel: HTMLElement, head: HTMLElement): HTMLButtonElement {
+  const btn = el('button', 'dock-toggle', head);
+  btn.type = 'button';
+  btn.textContent = '▾';
+  btn.title = 'expand / collapse';
+  btn.setAttribute('aria-label', 'toggle panel');
+  btn.setAttribute('aria-expanded', 'false');
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = panel.classList.toggle('dock-open');
+    btn.setAttribute('aria-expanded', String(open));
+  });
+  return btn;
+}
+
 /** Animate a numeric textContent from its current value to `to`. */
 function tweenNumber(node: HTMLElement, to: number, durationMs = 420): void {
   const from = Number(node.dataset.value || '0');
@@ -143,6 +163,7 @@ export class Hud {
     this.simBadge = el('span', 'badge sim', this.badges);
     this.simBadge.textContent = 'SIM';
     this.simBadge.style.display = 'none';
+    addDockToggle(sessionsPanel, brand); // mobile dock chevron (hidden on desktop)
 
     /* payload pressure strip (worst live session vs the 18 MB trim guard) */
     this.payloadStrip = el('div', 'payload-strip', sessionsPanel);
@@ -277,6 +298,11 @@ export class Hud {
     this.root.classList.add(`mode-${mode}`);
   }
 
+  /** Phone layout flag (main.ts flips it when the 760px breakpoint changes). */
+  setMobile(mobile: boolean): void {
+    this.root.classList.toggle('mobile', mobile);
+  }
+
   setPaused(paused: boolean): void {
     this.pauseBadge.style.display = paused ? '' : 'none';
   }
@@ -301,6 +327,8 @@ export class Hud {
     }
     if (this.detailPanel.style.display === 'none') {
       this.detailPanel.style.display = '';
+      // Mobile: the detail sheet replaces the dock (CSS hides it via this class).
+      this.root.classList.add('has-detail');
       animate(this.detailPanel, {
         opacity: [0, 1],
         translateX: [24, 0],
@@ -319,6 +347,7 @@ export class Hud {
       ease: 'in(2)',
       onComplete: () => {
         this.detailPanel.style.display = 'none';
+        this.root.classList.remove('has-detail'); // bring the mobile dock back
       },
     });
   }

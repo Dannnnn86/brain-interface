@@ -185,3 +185,40 @@ records with a dedicated 3D section.
   Verified: gateway -> http://100.65.71.54:3030/api/health 200; live deck
   refills with real titles after every restart. Master plugin copy back at
   plugin/brain-interface.js (a parallel sync had moved it).
+
+## 2026-11-19 — Phone layout: bottom dock + portrait camera framing
+
+Dan watches the 3D brain from his phone (over tailnet); the desktop HUD was
+unusable there. Desktop CSS is untouched — every rule below is scoped to
+`@media (max-width: 760px)` plus a `#hud.mobile` class set from JS.
+
+- **Diagnosis**: 300px side panels + 460px feed stacked over the 3D on a
+  390px screen; detail panel anchored at `top:330px` covered the bottom 60%;
+  mode pill (~316px) cramped; fixed 16:9 camera vectors clipped rings at
+  aspect 0.46; touch still ran the 60ms hover-pick loop.
+- **Layout** (`main.css`): full-width segmented mode pill (4 equal buttons,
+  PAUSED badge drops below); sessions deck / agents roster become a **bottom
+  dock** — collapsed to a 52px header by default, chevron (`addDockToggle`
+  in `hud.ts`, shared with `agentsPanel.ts`) toggles `.dock-open` up to
+  `48dvh`; detail panels become full-width bottom sheets and hide the dock
+  while open (`has-detail`); feed, legend and replay log hidden; replay bar
+  wraps to transport + full-width track; analytics full-bleed with 2-up
+  totals; safe-area insets (`viewport-fit=cover`, `env()`, `dvh` fallbacks);
+  3D labels a notch smaller.
+- **Camera** (`main.ts modeView`): narrow screens get steeper compositions
+  (brain 60,150,660 · map 0,660,430 · agents 0,600,540→240) and an aspect
+  fit factor `clamp(0.9/aspect, 1, 2)` on the camera offset (portrait
+  390x844 → ×1.95, desktop exactly 1.0). Boot snaps to the fitted view;
+  re-fit only on a narrow/wide breakpoint flip or orientation change —
+  never on ordinary resize, so pinch-zoom is safe. Orbit maxDistance
+  1100→1600 so fitted distances are reachable.
+- **Touch**: hover picking gated to `(hover: hover) and (pointer: fine)`;
+  tap-vs-drag rejection (6px) already existed and works.
+- **QA tooling**: `qa-shot.js --size=WxH --dpr=N` (CDP device emulation
+  before navigation); new `scripts/qa-mobile.js` — 12 checks incl. pill fit,
+  dock collapse/expand, roster tap → in-viewport detail sheet, portrait
+  camera distance (1534 vs desktop 637), no horizontal overflow.
+- **Evidence**: build clean; qa-mobile **12/12**; qa-interact **24/24**
+  (desktop unaffected: pill x=633 w=316, hudMobile false); phone screenshots
+  (brain + agents) vision-QA'd — pill readable, dock collapsed, constellation
+  framed, brain fills portrait, no overlaps.
