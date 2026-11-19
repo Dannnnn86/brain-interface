@@ -23,6 +23,7 @@ interface CardRefs {
   messages: HTMLElement;
   tools: HTMLElement;
   modelDot: HTMLElement;
+  agentTag: HTMLElement;
   meta: HTMLElement;
   pressure: HTMLElement;
   pressureFill: HTMLElement;
@@ -166,6 +167,7 @@ export class Hud {
     for (const [key, label] of [
       ['brain', 'BRAIN'],
       ['map', 'MAP'],
+      ['agents', 'AGENTS'],
       ['replay', 'REPLAY'],
     ] as Array<[string, string]>) {
       const btn = el('button', 'mode-btn', modePill);
@@ -271,7 +273,7 @@ export class Hud {
       btn.classList.toggle('active', key === mode);
     }
     // Scoped panel visibility (e.g. replay hides the live feed + legend).
-    this.root.classList.remove('mode-brain', 'mode-map', 'mode-replay');
+    this.root.classList.remove('mode-brain', 'mode-map', 'mode-agents', 'mode-replay');
     this.root.classList.add(`mode-${mode}`);
   }
 
@@ -408,6 +410,8 @@ export class Hud {
     const title = el('div', 'session-title', elCard);
     const meta = el('div', 'session-meta', elCard);
     const dot = el('span', 'model-dot', meta);
+    const agentTag = el('span', 'agent-tag', meta);
+    agentTag.style.display = 'none';
     const msgs = el('span', 'stat', meta);
     el('span', undefined, msgs).textContent = 'msg';
     const msgB = el('b', undefined, msgs);
@@ -418,7 +422,7 @@ export class Hud {
     const pressure = el('div', 'pressure', elCard);
     pressure.style.display = 'none';
     const pressureFill = el('div', 'pressure-fill', pressure);
-    return { el: elCard, title, status, messages: msgB, tools: toolB, modelDot: dot, meta, pressure, pressureFill };
+    return { el: elCard, title, status, messages: msgB, tools: toolB, modelDot: dot, agentTag, meta, pressure, pressureFill };
   }
 
   private updateCard(refs: CardRefs, s: import('@shared/protocol.js').SessionSummary): void {
@@ -429,6 +433,17 @@ export class Hud {
     refs.status.className = `session-status ${s.status}`;
     refs.modelDot.style.background = modelColor(s.model);
     refs.modelDot.style.boxShadow = `0 0 6px ${modelColor(s.model)}`;
+
+    // Agent tag (live sessions only — historical sessions don't know).
+    const agentLeaf = s.agent ? s.agent.split('/').pop() || s.agent : null;
+    if (agentLeaf) {
+      if (refs.agentTag.textContent !== agentLeaf) refs.agentTag.textContent = agentLeaf;
+      refs.agentTag.title = s.agent!;
+      refs.agentTag.style.display = '';
+    } else {
+      refs.agentTag.style.display = 'none';
+    }
+
     tweenNumber(refs.messages, s.messages);
     tweenNumber(refs.tools, s.tools);
 

@@ -7,13 +7,16 @@
  *   ~/.config/opencode/skills/*\/SKILL.md
  *   ~/.agents/skills/*\/SKILL.md
  *   ~/.config/opencode/node_modules/superpowers/skills/*\/SKILL.md
- *   ~/.config/opencode/agent(s)/*.md
+ *   ~/.config/opencode/agents/<team>/<name>.md   (V2 — nested folders = teams)
+ *   ~/.config/opencode/agent/<name>.md           (V1 legacy, top level)
+ *   <agentRoot>/<project>/.opencode/agents/...   (project agents, recursive)
  *
  * Cached for 30s; rebuild on demand.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { configDir } from './config.js';
+import { agentRoots, configDir } from './config.js';
+import { agentDisplayName, normalizeAgentInfo } from '../../shared/protocol.js';
 
 const CACHE_TTL_MS = 30_000;
 let cache = { at: 0, state: null };
@@ -115,22 +118,170 @@ function collectSkills() {
   return { count: all.length, names: all, sample: all.slice(0, 40) };
 }
 
-function collectAgents() {
-  const roots = [
-    path.join(configDir(), 'agent'),
-    path.join(configDir(), 'agents'),
-  ];
-  const names = new Set(['build', 'plan']);
-  for (const root of roots) {
+/* ------------------------------- agents ------------------------------- */
+
+const BUILTIN_AGENTS = [
+  { id: 'build', mode: 'primary', description: 'Default coding agent.' },
+  { id: 'plan', mode: 'primary', description: 'Read-only planning agent.' },
+  { id: 'general', mode: 'subagent', description: 'General-purpose research and multi-step work.' },
+  { id: 'explore', mode: 'subagent', description: 'Fast codebase/web exploration without edits.' },
+];
+
+/**
+ * Minimal YAML-frontmatter reader for agent markdown: a `key: value` subset
+ * with quoted strings, booleans and numbers. Multi-line/nested values are
+ * ignored (agent frontmatter is flat by design).
+ */
+function parseFrontmatter(text) {
+  const data = {};
+  // Windows editors love adding a BOM — it would break the `---` anchor.
+  const match = text.replace(/^\uFEFF/, '').match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!match) return data;
+  for (const line of match[1].split(/\r?\n/)) {
+    const m = line.match(/^([A-Za-z_][\w-]*)\s*:\s*(.*)$/);
+    if (!m) continue;
+    const key = m[1];
+    let value = m[2].trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
+      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (value === 'true') data[key] = true;
+    else if (value === 'false') data[key] = false;
+    else if (value !== '' && /^-?\d+(\.\d+)?$/.test(value)) data[key] = Number(value);
+    else data[key] = value;
+  }
+  return data;
+}
+
+/** Recursively collect *.md files under root (skips VCS/deps dirs). */
+function walkMdFiles(root, depth = 0, maxDepth = 4) {
+  if (depth > maxDepth) return [];
+  const out = [];
+  let entries;
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  for (const entry of entries) {
+    if (entry.name.startsWith('.') && entry.name !== '.opencode') continue;
+    if (entry.name === 'node_modules' || entry.name === '.git') continue;
+    const full = path.join(root, entry.name);
+    if (entry.isDirectory()) out.push(...walkMdFiles(full, depth + 1, maxDepth));
+    else if (entry.isFile() && entry.name.endsWith('.md')) out.push(full);
+  }
+  return out;
+}
+
+/** Model value → 'provider/model' string (accepts string or expanded object). */
+function modelToString(model) {
+  if (typeof model === 'string' && model.trim()) return model.trim();
+  if (model && typeof model === 'object') {
+    return [model.providerID, model.model || model.id].filter(Boolean).join('/') || null;
+  }
+  return null;
+}
+
+/** Build one AgentInfo from frontmatter/config fields. Returns null to skip. */
+function toAgentInfo(id, fields, source, filePath) {
+  if (fields && (fields.disabled === true || fields.hidden === true)) return null;
+  const info = normalizeAgentInfo({
+    id,
+    name: typeof fields?.name === 'string' ? fields.name : agentDisplayName(id),
+    description: typeof fields?.description === 'string' ? fields.description : '',
+    mode: typeof fields?.mode === 'string' ? fields.mode : 'primary',
+    model: modelToString(fields?.model),
+    color: typeof fields?.color === 'string' ? fields.color : null,
+    steps: Number.isFinite(fields?.steps) ? fields.steps : null,
+    source,
+    path: filePath,
+  });
+  return info;
+}
+
+/**
+ * Discover every visible opencode agent as rich records.
+ * Precedence (later wins): builtin < inline config < global files < project.
+ * Teams come from the folder prefix: agents/youtube/x.md → team 'youtube'.
+ */
+function collectAgentDetails() {
+  const dir = configDir();
+  /** @type {Map<string, any>} id → raw fields (+ __source/__path bookkeeping) */
+  const merged = new Map();
+
+  const put = (id, fields, source, filePath) => {
+    const info = toAgentInfo(id, fields, source, filePath);
+    if (info) merged.set(info.id, info);
+    else merged.delete(id);
+  };
+
+  // 1) Built-ins (overridable like opencode does).
+  for (const b of BUILTIN_AGENTS) put(b.id, b, 'builtin');
+
+  // 2) Inline config: agents = { "<id>": {...} } in opencode.jsonc.
+  const cfg = readJsonc(path.join(dir, 'opencode.jsonc'));
+  const inline = cfg.agents && typeof cfg.agents === 'object' ? cfg.agents : {};
+  for (const [id, fields] of Object.entries(inline)) {
+    if (fields && typeof fields === 'object') put(id, fields, 'config');
+  }
+
+  // 3) Global markdown: V2 agents/ (recursive — teams) + legacy agent/ (flat).
+  const readAgentFields = (file) => {
     try {
-      for (const file of fs.readdirSync(root)) {
-        if (file.endsWith('.md')) names.add(path.basename(file, '.md'));
-      }
+      return parseFrontmatter(fs.readFileSync(file, 'utf8'));
     } catch {
-      /* dir absent — fine */
+      return null; // unreadable file — skip
+    }
+  };
+  for (const file of walkMdFiles(path.join(dir, 'agents'))) {
+    const rel = path.relative(path.join(dir, 'agents'), file).replace(/\\/g, '/').replace(/\.md$/, '');
+    const fields = readAgentFields(file);
+    if (fields) put(rel, fields, 'global', file);
+  }
+  for (const file of walkMdFiles(path.join(dir, 'agent'), 0, 1)) {
+    const fields = readAgentFields(file);
+    if (fields) put(path.basename(file, '.md'), fields, 'global', file);
+  }
+
+  // 4) Project-level agents under configured roots: <root>/<proj>/.opencode/agents/.
+  for (const root of agentRoots()) {
+    let projects = [];
+    try {
+      projects = fs
+        .readdirSync(root, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && e.name !== 'node_modules')
+        .map((e) => e.name);
+    } catch {
+      continue;
+    }
+    for (const project of projects) {
+      const base = path.join(root, project, '.opencode', 'agents');
+      for (const file of walkMdFiles(base)) {
+        const rel = path.relative(base, file).replace(/\\/g, '/').replace(/\.md$/, '');
+        const fields = readAgentFields(file);
+        if (fields) put(rel, fields, 'project', file);
+      }
     }
   }
-  return [...names].sort();
+
+  // Sort: teams alphabetical ('builtin' last), primaries first, then name.
+  const modeRank = { primary: 0, all: 1, subagent: 2 };
+  const details = [...merged.values()].sort((a, b) => {
+    const teamA = a.team === 'builtin' ? '\uffff' : a.team;
+    const teamB = b.team === 'builtin' ? '\uffff' : b.team;
+    if (teamA !== teamB) return teamA.localeCompare(teamB);
+    if (modeRank[a.mode] !== modeRank[b.mode]) return modeRank[a.mode] - modeRank[b.mode];
+    return a.name.localeCompare(b.name);
+  });
+  return details;
+}
+
+function collectAgents() {
+  const details = collectAgentDetails();
+  return { names: details.map((a) => a.id), details };
 }
 
 /** Build the full SystemState. */
@@ -146,15 +297,21 @@ export function buildSystemState() {
     disabled: disabled.has(id),
   }));
 
-  const mcpServers = Object.entries(cfg.mcp || {}).map(([name, def]) => ({
+  // V2 config shape: mcp = { servers: { name: def } } (flat `mcp` kept as a
+  // fallback for older configs). Plugins moved from `plugin` to `plugins`.
+  const mcpConfig = (cfg.mcp && typeof cfg.mcp === 'object' && cfg.mcp.servers) || cfg.mcp || {};
+  const mcpServers = Object.entries(mcpConfig).map(([name, def]) => ({
     name,
     type: (def && def.type) || 'local',
     enabled: def?.enabled === true,
   }));
 
-  const plugins = (Array.isArray(cfg.plugin) ? cfg.plugin : []).map((p) =>
+  const pluginList = Array.isArray(cfg.plugins) ? cfg.plugins : Array.isArray(cfg.plugin) ? cfg.plugin : [];
+  const plugins = pluginList.map((p) =>
     typeof p === 'string' ? p : Array.isArray(p) ? String(p[0]) : String(p)
   );
+
+  const agents = collectAgents();
 
   return {
     vault: '', // filled by caller (index.js knows the vault)
@@ -163,7 +320,8 @@ export function buildSystemState() {
     mcpServers,
     plugins,
     skills: collectSkills(),
-    agents: collectAgents(),
+    agents: agents.names,
+    agentDetails: agents.details,
     generatedAt: Date.now(),
   };
 }

@@ -87,6 +87,7 @@ export function normalizeEvent(raw) {
   };
   if (typeof raw.title === 'string') event.title = raw.title.slice(0, 200);
   if (typeof raw.model === 'string') event.model = raw.model.slice(0, 120);
+  if (typeof raw.agent === 'string') event.agent = raw.agent.slice(0, 120);
   if (typeof raw.tool === 'string') event.tool = raw.tool.slice(0, 80);
   if (typeof raw.argsSummary === 'string') event.argsSummary = raw.argsSummary.slice(0, 300);
   if (Number.isFinite(raw.durationMs)) event.durationMs = Math.max(0, raw.durationMs);
@@ -128,6 +129,7 @@ export function normalizeSession(raw) {
     status: VALID_STATUS.has(raw.status) ? raw.status : 'idle',
     simulated: raw.simulated === true,
     model: typeof raw.model === 'string' ? raw.model.slice(0, 120) : '',
+    agent: typeof raw.agent === 'string' ? raw.agent.slice(0, 120) : undefined,
     startedAt: Number.isFinite(raw.startedAt) ? raw.startedAt : 0,
     lastEventAt: Number.isFinite(raw.lastEventAt) ? raw.lastEventAt : 0,
     payloadBytes: Number.isFinite(raw.payloadBytes) ? Math.max(0, raw.payloadBytes) : 0,
@@ -139,4 +141,63 @@ export function normalizeSession(raw) {
         }
       : undefined,
   };
+}
+
+/* ------------------------------ agents ------------------------------ */
+
+const AGENT_MODES = new Set(['primary', 'subagent', 'all']);
+const AGENT_SOURCES = new Set(['global', 'project', 'config', 'builtin']);
+
+/** Prettify an id leaf for display: 'youtube/trend-scout' → 'Trend Scout'. */
+export function agentDisplayName(id) {
+  const leaf = String(id || '').split('/').filter(Boolean).pop() || String(id || 'agent');
+  return leaf
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+/** Defensive normalize of one raw agent record (server-built or stale wire data). */
+export function normalizeAgentInfo(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = typeof raw.id === 'string' ? raw.id.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '') : '';
+  if (!id) return null;
+  const mode = AGENT_MODES.has(raw.mode) ? raw.mode : 'primary';
+  const source = AGENT_SOURCES.has(raw.source) ? raw.source : 'global';
+  const segments = id.split('/').filter(Boolean);
+  const color = typeof raw.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.color.trim())
+    ? raw.color.trim().toLowerCase()
+    : null;
+  const model = typeof raw.model === 'string' && raw.model.trim()
+    ? raw.model.trim().slice(0, 120)
+    : null;
+  const steps = Number.isFinite(raw.steps) && raw.steps > 0 ? Math.floor(raw.steps) : null;
+  const info = {
+    id: segments.join('/'),
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : agentDisplayName(id),
+    team: segments.length > 1 ? segments[0] : source === 'builtin' ? 'builtin' : 'general',
+    description: typeof raw.description === 'string' ? raw.description.slice(0, 400) : '',
+    mode,
+    model,
+    color,
+    steps,
+    source,
+  };
+  if (typeof raw.path === 'string' && raw.path) info.path = raw.path;
+  return info;
+}
+
+/** Normalize a list, dropping invalid entries and duplicate ids. */
+export function normalizeAgentList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const entry of raw) {
+    const info = normalizeAgentInfo(entry);
+    if (!info || seen.has(info.id)) continue;
+    seen.add(info.id);
+    out.push(info);
+  }
+  return out;
 }

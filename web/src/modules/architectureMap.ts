@@ -15,7 +15,7 @@
 import * as THREE from 'three/webgpu';
 import { instancedBufferAttribute, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
 import { makeGlowTexture } from '../engine/engine.js';
-import type { SystemState } from '@shared/protocol.js';
+import type { AgentInfo, SystemState } from '@shared/protocol.js';
 
 export type MapNodeKind = 'hub' | 'provider' | 'model' | 'agent' | 'skill' | 'mcp' | 'plugin';
 
@@ -85,6 +85,14 @@ export function providerColor(id: string, name: string): number {
   let h = 0;
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
   return palette[h % palette.length];
+}
+
+/** Agent UI color: frontmatter hex, else the kind violet. */
+export function agentColorHex(agent: Pick<AgentInfo, 'color'>): number {
+  if (agent.color && /^#[0-9a-f]{6}$/.test(agent.color)) {
+    return parseInt(agent.color.slice(1), 16);
+  }
+  return KIND_COLOR.agent;
 }
 
 /* ------------------------------------------------------------------ */
@@ -192,12 +200,21 @@ export class ArchitectureMap {
       });
     });
 
-    // Agents (uniform)
-    const agents = state.agents ?? [];
+    // Agents — rich records when the server provides them (real colors,
+    // mode/model data), falling back to the flat id list.
+    const details = state.agentDetails?.length ? state.agentDetails : null;
+    const agents: Array<{ id: string; name: string; color: number; data: Record<string, unknown> }> = details
+      ? details.map((a) => ({
+          id: a.id,
+          name: a.name,
+          color: agentColorHex(a),
+          data: { team: a.team, mode: a.mode, model: a.model, description: a.description },
+        }))
+      : (state.agents ?? []).map((id) => ({ id, name: id, color: KIND_COLOR.agent, data: {} }));
     agents.forEach((a, i) => {
       const angle = (i / Math.max(1, agents.length)) * Math.PI * 2 - Math.PI / 2 + 0.3;
-      const n = add('agent', `agent:${a}`, a, ringPos('agent', angle), KIND_COLOR.agent, {});
-      edges.push({ a: hub.index, b: n.index, color: new THREE.Color(KIND_COLOR.agent).multiplyScalar(0.34) });
+      const n = add('agent', `agent:${a.id}`, a.name, ringPos('agent', angle), a.color, a.data);
+      edges.push({ a: hub.index, b: n.index, color: new THREE.Color(a.color).multiplyScalar(0.34) });
     });
 
     // Skills (uniform, dense ring — hub edges very dim so the fan reads as texture)
@@ -480,6 +497,14 @@ export class ArchitectureMap {
       case 'model':
         rows.push(['provider', String(node.data.provider ?? '')]);
         break;
+      case 'agent': {
+        rows.push(['team', String(node.data.team ?? 'general')]);
+        rows.push(['mode', String(node.data.mode ?? 'primary')]);
+        rows.push(['model', String(node.data.model ?? 'inherit')]);
+        const role = String(node.data.description ?? '');
+        if (role) rows.push(['role', role]);
+        break;
+      }
       case 'mcp':
         rows.push(['transport', String(node.data.type ?? '')], ['state', node.data.enabled ? 'enabled' : 'disabled (bridge-gated)']);
         break;

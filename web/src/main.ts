@@ -22,13 +22,15 @@ import { store } from './state/store.js';
 import { connect, rpc } from './net/client.js';
 import { Hud } from './ui/hud.js';
 import { ArchitectureMap } from './modules/architectureMap.js';
+import { AgentConstellation } from './modules/agentConstellation.js';
 import { ReplayEngine } from './modules/replayEngine.js';
 import { ReplayPicker, TimelineBar, ReplayLog, frameToLogEntry } from './ui/replayUi.js';
 import { AnalyticsPanel } from './ui/analyticsPanel.js';
+import { AgentsPanel } from './ui/agentsPanel.js';
 import { PAYLOAD_TRIM_BYTES } from '@shared/protocol.js';
 import type { AnalyticsResponse, ReplayTimeline, SessionSummary, SystemEvent, TimelineFrame } from '@shared/protocol.js';
 
-type Mode = 'brain' | 'map' | 'replay';
+type Mode = 'brain' | 'map' | 'agents' | 'replay';
 
 const REGION_ORDER: RegionName[] = ['frontal', 'temporal', 'parietal', 'occipital', 'cerebellum', 'brainstem'];
 
@@ -53,6 +55,8 @@ async function boot(): Promise<void> {
   const impulses = new ImpulseSystem(engine.scene, regions.anchors, regions);
   const map = new ArchitectureMap(labelsRoot);
   engine.scene.add(map.group);
+  const agents3d = new AgentConstellation(labelsRoot);
+  engine.scene.add(agents3d.group);
 
   /* ---------------------------- replay stack ---------------------------- */
 
@@ -78,6 +82,7 @@ async function boot(): Promise<void> {
   const timelineBar = new TimelineBar(hud.root);
   const replayLog = new ReplayLog(hud.root);
   const analyticsPanel = new AnalyticsPanel(hud.root);
+  const agentsPanel = new AgentsPanel(hud.root);
 
   function frameToSystemEvent(frame: TimelineFrame): SystemEvent {
     return {
@@ -98,19 +103,28 @@ async function boot(): Promise<void> {
   let mode: Mode = 'brain';
   let selectedSessionId: string | null = null;
   let lastBuiltAt = 0;
+  let lastAgentsBuiltAt = 0;
 
-  const fades = { brain: 1, regions: 1, impulses: 1, map: 0 };
+  const fades = { brain: 1, regions: 1, impulses: 1, map: 0, agents: 0 };
   const BRAIN_VIEW = { pos: new THREE.Vector3(40, 130, 420), target: new THREE.Vector3(0, -10, 0) };
   const MAP_VIEW = { pos: new THREE.Vector3(0, 430, 470), target: new THREE.Vector3(0, 0, 0) };
+  // The constellation floats in front of the frontal lobe — camera looks
+  // down at the tilted team ring with the brain glowing behind it.
+  const AGENTS_VIEW = {
+    pos: new THREE.Vector3(0, 420, 700),
+    target: new THREE.Vector3(0, 20, 250),
+  };
 
   function applyFades(): void {
     brain.setFade(fades.brain);
     regions.setFade(fades.regions);
     impulses.setFade(fades.impulses);
     map.setFade(fades.map);
+    agents3d.setFade(fades.agents);
     brain.setVisible(fades.brain > 0.01);
     regions.setVisible(fades.regions > 0.01);
     map.setVisible(fades.map > 0.01);
+    agents3d.setVisible(fades.agents > 0.01);
   }
 
   function fadeTo(targets: Partial<typeof fades>, ms = 480): void {
@@ -129,6 +143,35 @@ async function boot(): Promise<void> {
     if (!force && st.generatedAt === lastBuiltAt) return;
     lastBuiltAt = st.generatedAt;
     map.build(st);
+  }
+
+  /** Agent id → live session titles (from the left-deck sessions). */
+  function liveByAgent(): Map<string, string[]> {
+    const live = new Map<string, string[]>();
+    for (const s of store.sessions) {
+      if (s.status !== 'live' || !s.agent) continue;
+      const list = live.get(s.agent) || [];
+      list.push(s.title);
+      live.set(s.agent, list);
+    }
+    return live;
+  }
+
+  /** Rebuild the constellation + roster from the latest system state. */
+  function applyAgentsData(force = false): void {
+    const st = store.systemState;
+    if (!st) return;
+    if (!force && st.generatedAt === lastAgentsBuiltAt) return;
+    lastAgentsBuiltAt = st.generatedAt;
+    agents3d.build(st.agentDetails ?? []);
+    agentsPanel.render(st.agentDetails ?? [], liveByAgent());
+  }
+
+  /** Live-only refresh (session deck changed): pulse + badges, no rebuild. */
+  function refreshAgentsLive(): void {
+    agents3d.setLive(liveByAgent());
+    const st = store.systemState;
+    if (st) agentsPanel.render(st.agentDetails ?? [], liveByAgent());
   }
 
   /** Resolve once the WebSocket is live (URL deep-links race the connect). */
@@ -199,12 +242,34 @@ async function boot(): Promise<void> {
           }
         })
         .catch(() => {});
-      fadeTo({ brain: 0, regions: 0, impulses: 0, map: 1 });
+      fadeTo({ brain: 0, regions: 0, impulses: 0, map: 1, agents: 0 });
       engine.flyTo(MAP_VIEW.pos, MAP_VIEW.target);
+    } else if (next === 'agents') {
+      if (wasReplay) exitReplay();
+      map.setSelected(null);
+      map.setHover(null);
+      applyAgentsData();
+      // Refresh system state in the background; rebuild if it changed.
+      rpc('getState')
+        .then((res) => {
+          const st = (res as { state?: import('@shared/protocol.js').SystemState })?.state;
+          if (st) {
+            store.applyState(st);
+            if (mode === 'agents') applyAgentsData(true);
+          }
+        })
+        .catch(() => {});
+      // The brain stays faint behind the constellation — the agents live in
+      // the frontal lobe, not in a void.
+      fadeTo({ brain: 0.22, regions: 0.18, impulses: 0.3, map: 0, agents: 1 });
+      engine.flyTo(AGENTS_VIEW.pos, AGENTS_VIEW.target);
     } else if (next === 'replay') {
       map.setSelected(null);
       map.setHover(null);
-      fadeTo({ brain: 1, regions: 1, impulses: 1, map: 0 });
+      agents3d.setSelected(null);
+      agents3d.setHover(null);
+      agentsPanel.setSelected(null);
+      fadeTo({ brain: 1, regions: 1, impulses: 1, map: 0, agents: 0 });
       engine.flyTo(BRAIN_VIEW.pos, BRAIN_VIEW.target);
       impulses.setAmbient(false);
       if (replayActive && replay.timeline) {
@@ -218,7 +283,10 @@ async function boot(): Promise<void> {
       if (wasReplay) exitReplay();
       map.setSelected(null);
       map.setHover(null);
-      fadeTo({ brain: 1, regions: 1, impulses: 1, map: 0 });
+      agents3d.setSelected(null);
+      agents3d.setHover(null);
+      agentsPanel.setSelected(null);
+      fadeTo({ brain: 1, regions: 1, impulses: 1, map: 0, agents: 0 });
       engine.flyTo(BRAIN_VIEW.pos, BRAIN_VIEW.target);
     }
   }
@@ -228,6 +296,17 @@ async function boot(): Promise<void> {
   hud.onModeChange = (m) => void setMode(m as Mode);
   hud.onSessionSelect = (id) => focusSession(id);
   hud.setMode(mode); // mark the default mode button active at boot
+
+  agentsPanel.onPick = (agentId) => {
+    if (mode !== 'agents') return;
+    const node = agents3d.nodeById(agentId);
+    if (!node) return;
+    agentsPanel.setSelected(agentId);
+    agents3d.setSelected(node);
+    hud.showDetail(agents3d.infoFor(node), { belowSystem: true });
+    const fly = agents3d.flyTargetFor(node);
+    engine.flyTo(fly.position, fly.target);
+  };
 
   picker.onPick = (id) => void loadReplay(id);
   picker.onClose = () => void setMode('brain');
@@ -322,6 +401,7 @@ async function boot(): Promise<void> {
     if (mode === 'map' && store.systemState && store.systemState.generatedAt !== lastBuiltAt) {
       applyMapData();
     }
+    if (mode === 'agents') refreshAgentsLive();
   });
 
   /* --------------------------- selection --------------------------- */
@@ -330,6 +410,8 @@ async function boot(): Promise<void> {
     selectedSessionId = null;
     impulses.setHighlight(null);
     map.setSelected(null);
+    agents3d.setSelected(null);
+    agentsPanel.setSelected(null);
     hud.hideDetail();
   }
 
@@ -364,8 +446,13 @@ async function boot(): Promise<void> {
     const st = store.systemState;
     switch (name) {
       case 'frontal': {
-        const agents = st?.agents ?? [];
-        return [['agents', String(agents.length)], ['list', agents.join(', ')]];
+        const details = st?.agentDetails ?? [];
+        const teams = new Set(details.map((a) => a.team));
+        return [
+          ['agents', String(details.length)],
+          ['teams', String(teams.size)],
+          ['open', 'click again or press G for the AGENTS section'],
+        ];
       }
       case 'temporal': {
         const live = store.sessions.filter((s) => s.status === 'live');
@@ -400,6 +487,11 @@ async function boot(): Promise<void> {
 
   function focusRegion(name: RegionName): void {
     if (mode === 'map') void setMode('brain');
+    // The frontal lobe IS the agents section — clicking it opens AGENTS mode.
+    if (name === 'frontal') {
+      void setMode('agents');
+      return;
+    }
     const t = regions.anchors[name];
     engine.flyTo(new THREE.Vector3(t.x + 50, t.y + 80, t.z + 250), t.clone());
     regions.flashRegion(name, 0x00d4ff, 1000);
@@ -437,6 +529,22 @@ async function boot(): Promise<void> {
       return;
     }
 
+    if (mode === 'agents') {
+      const hit = agents3d.pick(e.clientX, e.clientY, engine.camera, engine.size);
+      if (hit) {
+        agents3d.setSelected(hit.node);
+        agentsPanel.setSelected(hit.node.kind === 'agent' ? hit.node.id : null);
+        hud.showDetail(agents3d.infoFor(hit.node), { belowSystem: true });
+        const fly = agents3d.flyTargetFor(hit.node);
+        engine.flyTo(fly.position, fly.target);
+      } else {
+        agents3d.setSelected(null);
+        agentsPanel.setSelected(null);
+        hud.hideDetail();
+      }
+      return;
+    }
+
     // Brain mode: raycast region orbs (they are plain sprites — raycastable).
     pointer.x = (e.clientX / engine.size.w) * 2 - 1;
     pointer.y = -(e.clientY / engine.size.h) * 2 + 1;
@@ -449,16 +557,22 @@ async function boot(): Promise<void> {
   });
 
   canvas.addEventListener('pointermove', (e) => {
-    if (mode !== 'map') {
+    if (mode !== 'map' && mode !== 'agents') {
       canvas.style.cursor = '';
       return;
     }
     const now = performance.now();
     if (now - lastHoverPick < 60) return;
     lastHoverPick = now;
-    const hit = map.pick(e.clientX, e.clientY, engine.camera, engine.size);
-    map.setHover(hit?.node ?? null);
-    canvas.style.cursor = hit ? 'pointer' : '';
+    if (mode === 'map') {
+      const hit = map.pick(e.clientX, e.clientY, engine.camera, engine.size);
+      map.setHover(hit?.node ?? null);
+      canvas.style.cursor = hit ? 'pointer' : '';
+    } else {
+      const hit = agents3d.pick(e.clientX, e.clientY, engine.camera, engine.size);
+      agents3d.setHover(hit?.node ?? null);
+      canvas.style.cursor = hit ? 'pointer' : '';
+    }
   });
 
   /* ----------------------------- keyboard ----------------------------- */
@@ -494,6 +608,10 @@ async function boot(): Promise<void> {
         case 'M':
           void setMode('map');
           return;
+        case 'g':
+        case 'G':
+          void setMode('agents');
+          return;
         default:
           return;
       }
@@ -507,6 +625,7 @@ async function boot(): Promise<void> {
     switch (e.key) {
       case 'Escape':
         if (analyticsPanel.isOpen) closeAnalytics();
+        else if (mode === 'agents') void setMode('brain');
         else clearSelection();
         break;
       case ' ':
@@ -517,6 +636,10 @@ async function boot(): Promise<void> {
       case 'm':
       case 'M':
         void setMode(mode === 'map' ? 'brain' : 'map');
+        break;
+      case 'g':
+      case 'G':
+        void setMode(mode === 'agents' ? 'brain' : 'agents');
         break;
       case 'r':
       case 'R':
@@ -537,6 +660,7 @@ async function boot(): Promise<void> {
     regions.update(dt, t, engine.camera, engine.size);
     impulses.update(dt, t);
     map.update(dt, t, engine.camera, engine.size);
+    agents3d.update(dt, t, engine.camera, engine.size);
     replay.update(dt);
 
     // Data-driven brain: cloud brightness follows the live event rate.
@@ -565,6 +689,8 @@ async function boot(): Promise<void> {
     engine,
     store,
     map,
+    agents3d,
+    agentsPanel,
     impulses,
     hud,
     replay,
@@ -579,13 +705,15 @@ async function boot(): Promise<void> {
     setMode,
     focusRegion,
     focusSession,
+    liveByAgent,
   };
 
-  // Deep-link: ?mode=map | replay; &session=<id> loads a replay or focuses.
+  // Deep-link: ?mode=map | agents | replay; &session=<id> loads a replay or focuses.
   const params = new URLSearchParams(window.location.search);
   const urlMode = params.get('mode');
   const urlSession = params.get('session');
   if (urlMode === 'map') void setMode('map');
+  if (urlMode === 'agents') void whenConnected().then(() => setMode('agents'));
   if (urlMode === 'replay') {
     void setMode('replay').then(() => {
       if (urlSession) void loadReplay(urlSession);

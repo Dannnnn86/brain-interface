@@ -1,0 +1,1 @@
+﻿- 2026-11-18 | project | M6 Agents Section shipped: AGENTS mode reads agents from agents/<team>/*.md (+ agentRoots in data/local.json); live agent attribution is coded in plugins/brain-interface (session.created/agent.selected -> event.agent) but activates only on the NEXT opencode app restart (plugin edits load at app start, not hot)

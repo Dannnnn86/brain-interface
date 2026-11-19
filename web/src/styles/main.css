@@ -439,7 +439,169 @@ html, body {
 
 .map-label[data-emphasis='dim'] { opacity: 0.65; }
 
+.map-label.team-label {
+  font-size: 10.5px;
+  color: rgba(157, 184, 255, 0.75);
+  letter-spacing: 0.2em;
+}
+
+.map-label.live {
+  color: var(--neural-return);
+  text-shadow: 0 0 12px rgba(0, 255, 136, 0.8);
+}
+
 .session-card.clickable { cursor: pointer; }
+
+/* --------------------------- agents section --------------------------- */
+
+/* The roster replaces the session deck while AGENTS mode is active. */
+#panel-agents {
+  top: 16px;
+  left: 16px;
+  width: 300px;
+  max-height: calc(100vh - 310px);
+  display: none;
+  flex-direction: column;
+}
+
+#hud.mode-agents #panel-agents { display: flex; }
+#hud.mode-agents #panel-sessions { display: none; }
+
+.agents-sub {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--neural-text-dim);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.agents-body {
+  padding: 8px 10px 12px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--neural-border) transparent;
+}
+
+.agents-team { margin-bottom: 6px; }
+
+.agents-team-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 4px 4px;
+  border-bottom: 1px solid var(--neural-border);
+  margin-bottom: 4px;
+}
+
+.agents-team-name {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #9db8ff;
+}
+
+.agents-live-badge {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--neural-return);
+  text-shadow: 0 0 8px rgba(0, 255, 136, 0.6);
+}
+
+.agents-row {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-ui);
+  color: var(--neural-text);
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.agents-row:hover { background: rgba(26, 35, 48, 0.55); border-color: var(--neural-border); }
+.agents-row.selected { background: rgba(0, 212, 255, 0.08); border-color: rgba(0, 212, 255, 0.35); }
+
+.agents-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.agents-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+
+.agents-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+
+.agents-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agents-mode-chip {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+  color: var(--neural-internal);
+  border: 1px solid rgba(184, 74, 255, 0.4);
+  border-radius: 4px;
+  padding: 0 4px;
+  line-height: 12px;
+}
+
+.agents-row-live {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--neural-return);
+  text-shadow: 0 0 6px rgba(0, 255, 136, 0.6);
+}
+
+.agents-desc {
+  font-size: 9.5px;
+  color: var(--neural-text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agents-model {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: var(--neural-text-dim);
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Agent tag on session cards (live sessions only). */
+.agent-tag {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: #b84aff;
+  border: 1px solid rgba(184, 74, 255, 0.35);
+  border-radius: 4px;
+  padding: 0 4px;
+  line-height: 12px;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* --------------------------- replay: bar --------------------------- */
 

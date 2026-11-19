@@ -39,7 +39,14 @@ A single-page WebGPU app that renders opencode's whole system as an interactive 
   click-to-replay, dead-skill dimming, bloom + activity-driven brain, left
   panel = current opencode run only (runtime handshake), 500-session catalog
   cap (memory/UI only)
-- Tests: smoke 17/17, qa-interact 22/22, qa-shot + cdp-eval + vision QA
+- M6 Agents Section (2026-11-18): AGENTS mode (4th pill / `G` / frontal-lobe
+  click) — rich agent catalog from opencode agent files (global recursive +
+  project `.opencode/agents` via `agentRoots` in `data/local.json` + inline
+  config + built-ins; folder prefix = team, e.g. `agents/youtube/*.md`);
+  `SystemState.agentDetails`; live agent attribution (plugin stamps
+  `session.created`'s agent onto events; roster pulses `● n live`, session
+  cards get agent tags — activates on next opencode restart)
+- Tests: smoke 17/17, qa-interact (agents block added), qa-shot + vision QA
 - Run: `npm run sim` (demo) or `npm run dev` (live) → http://localhost:4200
 - Parking lot: IndexedDB offline boot, agent→skill map edges, WebM export,
   Telegram daily digest, desktop tab-state probing

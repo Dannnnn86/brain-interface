@@ -19,8 +19,9 @@ Your AI agent's activity, rendered as a living brain: every user message, tool c
 
 | Mode | What it does |
 |------|--------------|
-| ◉ **BRAIN** | Live neural cloud (44k GPU-instanced points) — every event becomes an impulse; region orbs flash per event type; session cards with live counters and payload gauges |
+| ◉ **BRAIN** | Live neural cloud (44k GPU-instanced points) — every event becomes an impulse; region orbs flash per event type; session cards with live counters, payload gauges and agent tags |
 | ◈ **MAP** | Your whole system as a clickable constellation: providers → models → agents → skills → MCP servers → plugins; dead skills dim, used skills swell |
+| ✳ **AGENTS** | Every opencode agent as an orb, clustered by team in front of the frontal lobe — descriptions, pinned model, mode chip, live-session pulses; roster panel on the left |
 | ⏪ **REPLAY** | Time-travel through any past session: scrub, 0.5×–100× speeds, frame stepping, bookmark ticks for tools/errors/file edits |
 | 📊 **ANALYTICS** | Tool health (success rate + latency), 30-day activity sparkline, per-model token & cost economy, 7×24 "when you work" heatmap, problem-session detection with click-to-replay |
 
@@ -56,28 +57,33 @@ That starts the server with a built-in simulator generating realistic sessions (
 
 ## Connecting it to opencode (live mode)
 
-1. Copy the reporter plugin into your opencode config:
+1. Copy the reporter plugin into your opencode config (opencode **2.x / V2
+   plugin API** — a plugin is a directory whose entrypoint default-exports
+   `{ id, setup }`):
 
    ```bash
    # from the repo root
    mkdir -p ~/.config/opencode/plugins/brain-interface
-   cp plugin/brain-interface.js ~/.config/opencode/plugins/brain-interface/
+   cp plugin/brain-interface/index.js ~/.config/opencode/plugins/brain-interface/
    ```
 
-2. Register it in `~/.config/opencode/opencode.jsonc`:
+2. Register it in `~/.config/opencode/opencode.jsonc` under `plugins`
+   (directories, not files):
 
    ```jsonc
    {
-     "plugin": [
-       "./plugins/brain-interface/brain-interface.js"
+     "plugins": [
+       "./plugins/brain-interface"
        // ...your other plugins
      ]
    }
    ```
 
-3. Restart opencode. The plugin is **zero-dependency and fail-silent** — it
-   listens to session events and POSTs them to `http://127.0.0.1:3030/ingest`,
-   never touching the model or your prompts.
+3. Restart opencode (or let it hot-reload the plugin file). The plugin is
+   **zero-dependency and fail-silent** — it subscribes to the V2 event stream
+   (`session.created`, `session.tool.*`, `session.text.ended`,
+   `session.usage.updated`, …) and POSTs them to
+   `http://127.0.0.1:3030/ingest`, never touching the model or your prompts.
 
 Finished sessions also appear automatically: point the server at your vault
 (see below) and it watches the `sessions/` folder for new transcripts.
@@ -114,14 +120,33 @@ service or launchd — same single command.)
 | Key | Action |
 |-----|--------|
 | `M` | toggle BRAIN ↔ MAP |
+| `G` | toggle BRAIN ↔ AGENTS (also: click the frontal lobe) |
 | `R` | enter replay (session picker) |
 | `A` | toggle the analytics dashboard |
-| `1`–`6` | fly to a brain region (frontal, temporal, parietal, occipital, cerebellum, brainstem) |
+| `1`–`6` | fly to a brain region (frontal opens AGENTS) |
 | `Space` | pause impulses (brain) / play-pause (replay) |
 | `←` `→` | step replay frames |
 | `Esc` | close panel / exit mode |
 
-Deep links: `?mode=map`, `?mode=replay&session=<id>`, `?analytics=1`.
+Deep links: `?mode=map`, `?mode=agents`, `?mode=replay&session=<id>`, `?analytics=1`.
+
+### Agents data
+
+The AGENTS section reads your **opencode agent definitions** directly — no extra
+config. Discovered from, in precedence order (later wins):
+
+1. Built-ins (`build`, `plan`, `general`, `explore`)
+2. `agents:` entries in `opencode.jsonc`
+3. `~/.config/opencode/agents/**` (recursive — the folder becomes the team:
+   `agents/youtube/trend-scout.md` → team *youtube*, agent *Trend Scout*)
+4. Project agents under the roots listed in `data/local.json`:
+   `"agentRoots": ["D:\\projects"]` → `<project>/.opencode/agents/**`
+
+`description`, `mode`, `model`, `color`, `steps` and `hidden` frontmatter fields
+are honored (`hidden: true` is excluded from the UI). Live attribution: the
+reporter plugin stamps the running agent onto session events, so the roster
+pulses `● n live` and session cards show an agent tag (activates on the next
+opencode restart — the plugin loads at app start).
 
 ## How it works
 

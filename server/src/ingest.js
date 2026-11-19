@@ -97,6 +97,7 @@ export class Ingest {
     if (event.simulated) next.simulated = true;
     if (event.title) next.title = event.title;
     if (event.model) next.model = event.model;
+    if (event.agent) next.agent = event.agent;
 
     switch (event.type) {
       case EVENT.SESSION_START:

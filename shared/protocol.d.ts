@@ -60,6 +60,8 @@ export interface SystemEvent {
   simulated?: boolean;
   title?: string;
   model?: string;
+  /** Agent running this session (opencode agent id, e.g. 'youtube/trend-scout'). */
+  agent?: string;
   tool?: string;
   argsSummary?: string;
   durationMs?: number;
@@ -90,6 +92,8 @@ export interface SessionSummary {
   status: SessionStatus;
   simulated?: boolean;
   model?: string;
+  /** Agent running this session (live sessions only; historical = unknown). */
+  agent?: string;
   startedAt?: number;
   lastEventAt?: number;
   /** Latest estimated payload size in bytes. */
@@ -111,6 +115,27 @@ export interface McpServerInfo {
   enabled: boolean;
 }
 
+/** One opencode agent (from markdown frontmatter, inline config, or built-in). */
+export interface AgentInfo {
+  /** Full id — folder prefix is the team: 'youtube/trend-scout'. */
+  id: string;
+  /** Display name prettified from the id leaf. */
+  name: string;
+  /** Team = folder prefix; 'general' when top-level, 'builtin' for built-ins. */
+  team: string;
+  description: string;
+  mode: 'primary' | 'subagent' | 'all';
+  /** 'provider/model' the agent pins, or null (= inherit the session model). */
+  model: string | null;
+  /** '#rrggbb' UI color from frontmatter, or null (client picks a palette color). */
+  color: string | null;
+  /** Max model steps, or null when unset. */
+  steps: number | null;
+  source: 'global' | 'project' | 'config' | 'builtin';
+  /** Absolute definition file path (file-sourced agents only). */
+  path?: string;
+}
+
 export interface SystemState {
   vault: string;
   configDir: string;
@@ -118,7 +143,10 @@ export interface SystemState {
   mcpServers: McpServerInfo[];
   plugins: string[];
   skills: { count: number; names: string[]; sample?: string[] };
+  /** Visible agent ids (flat, backward-compatible). */
   agents: string[];
+  /** Rich agent records for the AGENTS section. */
+  agentDetails: AgentInfo[];
   generatedAt: number;
 }
 
@@ -261,3 +289,8 @@ export type ClientMessage = ClientRequestMessage | ClientPingMessage;
 
 export declare function normalizeEvent(raw: unknown): SystemEvent | null;
 export declare function normalizeSession(raw: unknown): SessionSummary | null;
+
+/** 'youtube/trend-scout' → 'Trend Scout'. */
+export declare function agentDisplayName(id: string): string;
+export declare function normalizeAgentInfo(raw: unknown): AgentInfo | null;
+export declare function normalizeAgentList(raw: unknown): AgentInfo[];
