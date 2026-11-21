@@ -47,6 +47,12 @@ A single-page WebGPU app that renders opencode's whole system as an interactive 
   `session.created`'s agent onto events; roster pulses `● n live`, session
   cards get agent tags — activates on next opencode restart)
 - Tests: smoke 17/17, qa-interact (agents block added), qa-shot + vision QA
+- Phone layout + V2-config fix (2026-11-21): <760px bottom dock / full-width
+  pill / portrait camera framing; session catalog cap 500→5000 (registry had
+  832 — 337 sessions were missing from the picker); providers key
+  `provider`→`providers` for the V2 opencode.jsonc (SYSTEM/MAP had 0)
+- Live agent attribution ACTIVE (2026-11-21): events carry the session's
+  agent after the opencode restart
 - Run: `npm run sim` (demo) or `npm run dev` (live) → http://localhost:4200
 - Parking lot: IndexedDB offline boot, agent→skill map edges, WebM export,
   Telegram daily digest, desktop tab-state probing

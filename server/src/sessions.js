@@ -15,8 +15,12 @@ import path from 'node:path';
 import { INDEX_FILE, SESSIONS_DIR } from './config.js';
 
 /** Hard cap on tracked sessions (live + disk). Oldest idle/completed are
- *  evicted first from MEMORY/LISTS ONLY — vault files are never touched. */
-const MAX_TRACKED_SESSIONS = 500;
+ *  evicted first from MEMORY/LISTS ONLY — vault files are never touched.
+ *  5000 (was 500): the 500 cap hid ~340 registry sessions (Aug–Sep 2026)
+ *  from the replay picker once the vault crossed 800 entries. Each catalog
+ *  entry is a few hundred bytes, so the full registry costs ~1 MB — the cap
+ *  only exists as a runaway guard now, not a working-set limit. */
+const MAX_TRACKED_SESSIONS = 5000;
 const MAX_TRANSCRIPT_BYTES = 4 * 1024 * 1024;
 const MAX_MESSAGES_PER_SESSION = 500;
 

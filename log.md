@@ -222,3 +222,34 @@ unusable there. Desktop CSS is untouched — every rule below is scoped to
   (desktop unaffected: pill x=633 w=316, hudMobile false); phone screenshots
   (brain + agents) vision-QA'd — pill readable, dock collapsed, constellation
   framed, brain fills portrait, no overlaps.
+
+## 2026-11-21 — Fix after system-wide V2 config migration (missing sessions + empty providers)
+
+Dan: "we just changed the system earlier" (opencode V1→native V2 config migration +
+memory reorg that morning). Two casualties in the 3D brain, both found with evidence
+not claims (smoke 16/17 was the tell):
+
+1. **Missing sessions** — `MAX_TRACKED_SESSIONS = 500` evicted the oldest disk
+   entries from the catalog; the vault registry had grown to 832 entries, so 337
+   sessions (2026-08-08 → 09-17) vanished from the replay picker. Many opencode
+   restarts during the migration made the gap obvious (left deck resets on
+   runtime.start by design; picker is the full catalog). Fix: cap 500 → 5000
+   (`server/src/sessions.js`) — entries are a few hundred bytes, so the full
+   registry is ~1 MB; the cap is now a runaway guard, not a working-set limit.
+   Verified: /api/sessions serves 820, range 2026-08-08 → today; an evicted Aug
+   session replays (detail + transcript + timeline frames all resolve via the
+   index.md scan path).
+
+2. **0 providers in SYSTEM/MAP** — `buildSystemState()` read `cfg.provider`
+   (V1); the migration renamed the key to `providers`. Fix in
+   `server/src/state.js`: `cfg.providers || cfg.provider` (V1 fallback kept for
+   the public repo). mcp/plugins keys already handled both shapes; agents and
+   disabled_providers unchanged in V2. Verified: 8 providers (anthropic, ollama,
+   omniroute, nvidia, google, tokenharbor, omni-route, freellmapi).
+
+Also confirmed working post-migration: live agent attribution now flows (reporter
+plugin active after opencode restart — events carry `agent: build/plan/...`).
+
+Server restarted via autostart scripts (stop leaves the node child alive — kill
+the port-3030 owner pid, then start). Gates: smoke **17/17**, qa-interact
+**24/24**, catalog + replay + provider ring verified against the live server.

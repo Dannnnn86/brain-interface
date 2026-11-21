@@ -290,7 +290,9 @@ export function buildSystemState() {
   const cfg = readJsonc(path.join(dir, 'opencode.jsonc'));
   const disabled = new Set(Array.isArray(cfg.disabled_providers) ? cfg.disabled_providers : []);
 
-  const providers = Object.entries(cfg.provider || {}).map(([id, def]) => ({
+  // V2 config renamed `provider` → `providers` (2026-11 migration); keep the
+  // V1 key as a fallback so older configs still populate the catalog.
+  const providers = Object.entries(cfg.providers || cfg.provider || {}).map(([id, def]) => ({
     id,
     name: (def && (def.name || def.npm)) || id,
     models: Object.keys((def && def.models) || {}),
