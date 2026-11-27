@@ -219,7 +219,8 @@ async function tick() {
 
   for (const ch of kids) {
     if (busy.has(ch.id)) continue;
-    const sessionId = resolve(ch);
+    // v0.9: prefer the relay's exact binding; fall back to title+short6.
+    const sessionId = ch.session_id || resolve(ch);
     if (!sessionId) continue;
 
     const cursor = state.cursors[ch.id] || 0;
