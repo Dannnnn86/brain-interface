@@ -18,14 +18,26 @@ if (-not $listening) {
   Start-Sleep -Seconds 5
 }
 
+$node = 'C:\Program Files\nodejs\node.exe'
+$token = 'D:\projects\42-beam\.project-meta\beam-token.txt'
+
 # --- BEAM session bridge: is the node process alive? ---
 $bridge = Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
   Where-Object { $_.CommandLine -like '*beam-session-bridge.mjs*' }
 if (-not $bridge) {
   Log 'session bridge not running — starting'
-  $node = 'C:\Program Files\nodejs\node.exe'
   Start-Process -FilePath $node `
-    -ArgumentList (Join-Path $root 'scripts\beam-session-bridge.mjs'),
-                  '--token-file', 'D:\projects\42-beam\.project-meta\beam-token.txt' `
+    -ArgumentList (Join-Path $root 'scripts\beam-session-bridge.mjs'), '--token-file', $token `
+    -WorkingDirectory $root -WindowStyle Hidden
+}
+
+# --- Exact presence reader (CDP): idle until the desktop is launched with
+# --remote-debugging-port=9222; harmless otherwise. ---
+$presence = Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+  Where-Object { $_.CommandLine -like '*beam-presence.mjs*' }
+if (-not $presence) {
+  Log 'presence reader not running — starting'
+  Start-Process -FilePath $node `
+    -ArgumentList (Join-Path $root 'scripts\beam-presence.mjs'), '--token-file', $token `
     -WorkingDirectory $root -WindowStyle Hidden
 }
