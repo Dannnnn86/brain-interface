@@ -38,6 +38,8 @@ const SERVER = (arg('--server', process.env.BEAM_URL || 'http://100.71.157.83:84
 const TOKEN_FILE = arg('--token-file', path.join(os.homedir(), 'beam-token.txt'));
 const POLL_MS = Number(arg('--poll-ms', process.env.BEAM_POLL_MS || 3000));
 const OPENCODE = arg('--opencode', process.env.OPENCODE_BIN || 'opencode');
+const VAULT = arg('--vault', process.env.BEAM_VAULT || 'D:\\documents\\personal\\main_vault');
+const CATALOG_LIMIT = Number(arg('--catalog-limit', 20));
 const RUN_TIMEOUT_MS = 30 * 60_000;
 const STATE_FILE = arg('--state', path.join(os.homedir(), '.beam-session-bridge.json'));
 /** --dry-run: log what would be injected, never spawn a run or move cursors. */
@@ -175,6 +177,45 @@ function runPrompt(sessionId, text) {
   });
 }
 
+/* --------------------------- catalog ------------------------------ */
+
+/**
+ * Publish the laptop's session catalog (project-scoped, newest first) so the
+ * relay can mirror sessions that are open but idle — the live deck is
+ * event-driven and empties on brain restarts.
+ */
+async function publishCatalog() {
+  return new Promise((resolve) => {
+    const child = spawn(OPENCODE, ['session', 'list'], {
+      shell: true,
+      cwd: VAULT,
+      windowsHide: true,
+    });
+    let out = '';
+    child.stdout.on('data', (d) => (out += d.toString()));
+    child.stderr.on('data', () => {});
+    const timer = setTimeout(() => { try { child.kill(); } catch {} resolve([]); }, 25_000);
+    child.on('close', async () => {
+      clearTimeout(timer);
+      const rows = [];
+      for (const line of out.split(/\r?\n/)) {
+        const m = line.match(/^(ses_[A-Za-z0-9]+)\t(.+)\t(.+)$/);
+        if (m) rows.push({ id: m[1], title: m[2].trim(), updated: Date.parse(m[3]) || 0 });
+      }
+      if (!rows.length) return resolve([]);
+      const top = rows.slice(0, CATALOG_LIMIT);
+      try {
+        await api('POST', '/sessions/catalog', { sessions: top });
+        log(`catalog published: ${top.length} sessions`);
+      } catch (e) {
+        log(`catalog publish failed: ${e.message}`);
+      }
+      resolve(top);
+    });
+    child.on('error', () => { clearTimeout(timer); resolve([]); });
+  });
+}
+
 /* ------------------------------ loop ------------------------------ */
 
 function channelShort(name) {
@@ -266,9 +307,14 @@ async function tick() {
 }
 
 async function main() {
-  log(`beam-session-bridge up — server=${SERVER} poll=${POLL_MS}ms`);
+  log(`beam-session-bridge up — server=${SERVER} poll=${POLL_MS}ms vault=${VAULT}`);
+  let lastCatalog = 0;
   for (;;) {
     try {
+      if (Date.now() - lastCatalog > 60_000) {
+        lastCatalog = Date.now();
+        await publishCatalog();
+      }
       await tick();
     } catch (e) {
       log(`tick error: ${e.message}`);
@@ -276,5 +322,15 @@ async function main() {
     await new Promise((r) => setTimeout(r, POLL_MS));
   }
 }
+
+// Long-run reliability: never die on a stray rejection/exception. The
+// watchdog restarts us if the process is actually gone; this covers the
+// "alive but threw" case.
+process.on('unhandledRejection', (e) => {
+  try { log(`unhandledRejection: ${e && e.message ? e.message : e}`); } catch {}
+});
+process.on('uncaughtException', (e) => {
+  try { log(`uncaughtException: ${e && e.message ? e.message : e}`); } catch {}
+});
 
 main();
