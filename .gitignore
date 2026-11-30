@@ -5,3 +5,4 @@ dist/
 data/
 server/data/
 .project-meta/memory/*
+__pycache__/

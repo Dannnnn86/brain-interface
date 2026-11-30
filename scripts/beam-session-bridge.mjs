@@ -285,8 +285,13 @@ async function tick() {
       }
       busy.add(ch.id);
       log(`→ session ${sessionId}: ${m.text.slice(0, 60)}`);
+      // v1.0: stamp "agent working" so the phone shows a live indicator.
+      api('POST', '/agent/status', { session_id: sessionId, working: true })
+        .catch(() => {});
       runPrompt(sessionId, m.text).then(async (reply) => {
         busy.delete(ch.id);
+        api('POST', '/agent/status', { session_id: sessionId, working: false })
+          .catch(() => {});
         if (reply) {
           try {
             await api('POST', `/channels/${ch.id}/messages`, {

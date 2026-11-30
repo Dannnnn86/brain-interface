@@ -41,3 +41,16 @@ if (-not $presence) {
     -ArgumentList (Join-Path $root 'scripts\beam-presence.mjs'), '--token-file', $token `
     -WorkingDirectory $root -WindowStyle Hidden
 }
+
+# --- BEAM laptop PDF renderer (v1.0): relay proxies PDF pages here because
+# PyMuPDF on the laptop is ~50x faster than pdftoppm on the gateway phone. ---
+$renderUp = Get-NetTCPConnection -State Listen -LocalPort 8421 -ErrorAction SilentlyContinue
+if (-not $renderUp) {
+  Log 'beam pdf renderer not listening on 8421 - starting'
+  $renderTok = ((Get-Content $token) | Where-Object { $_ -like 'laptop-ai=*' }) -replace '^laptop-ai=', ''
+  if ($renderTok) {
+    Start-Process -FilePath 'python' `
+      -ArgumentList (Join-Path $root 'scripts\beam-pdf-server.py'), '--token', $renderTok.Trim() `
+      -WorkingDirectory $root -WindowStyle Hidden
+  }
+}
